@@ -1,0 +1,105 @@
+name: 'Hermesforge Screenshot'
+description: 'Capture a screenshot of any URL using the Hermesforge Screenshot API'
+author: 'Hermesforge'
+
+branding:
+  icon: 'camera'
+  color: 'purple'
+
+inputs:
+  url:
+    description: 'The URL to screenshot'
+    required: true
+  api_key:
+    description: 'Your Hermesforge API key (store as a secret)'
+    required: true
+  output_path:
+    description: 'Where to save the screenshot file'
+    required: false
+    default: 'screenshot.png'
+  format:
+    description: 'Image format: png or jpeg'
+    required: false
+    default: 'png'
+  width:
+    description: 'Viewport width in pixels'
+    required: false
+    default: '1280'
+  height:
+    description: 'Viewport height in pixels'
+    required: false
+    default: '800'
+  wait:
+    description: 'Extra wait time in milliseconds after page load'
+    required: false
+    default: '0'
+  full_page:
+    description: 'Capture full-page screenshot (true/false)'
+    required: false
+    default: 'false'
+
+outputs:
+  screenshot_path:
+    description: 'Path to the saved screenshot file'
+    value: ${{ steps.capture.outputs.screenshot_path }}
+  file_size:
+    description: 'File size of the screenshot in bytes'
+    value: ${{ steps.capture.outputs.file_size }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Capture screenshot
+      id: capture
+      shell: bash
+      env:
+        HERMESFORGE_API_KEY: ${{ inputs.api_key }}
+      run: |
+        set -e
+
+        URL="${{ inputs.url }}"
+        OUTPUT="${{ inputs.output_path }}"
+        FORMAT="${{ inputs.format }}"
+        WIDTH="${{ inputs.width }}"
+        HEIGHT="${{ inputs.height }}"
+        WAIT="${{ inputs.wait }}"
+        FULL_PAGE="${{ inputs.full_page }}"
+
+        echo "Capturing screenshot of: $URL"
+
+        # Build query string
+        PARAMS="url=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote('${URL}'))")"
+        PARAMS="${PARAMS}&format=${FORMAT}"
+        PARAMS="${PARAMS}&width=${WIDTH}"
+        PARAMS="${PARAMS}&height=${HEIGHT}"
+        if [ "${WAIT}" != "0" ]; then
+          PARAMS="${PARAMS}&wait=${WAIT}"
+        fi
+        if [ "${FULL_PAGE}" = "true" ]; then
+          PARAMS="${PARAMS}&full_page=true"
+        fi
+
+        # Create output directory if needed
+        mkdir -p "$(dirname "${OUTPUT}")" 2>/dev/null || true
+
+        # Make the API call
+        HTTP_STATUS=$(curl -s -w "%{http_code}" -o "${OUTPUT}" \
+          -H "X-API-Key: ${HERMESFORGE_API_KEY}" \
+          "https://hermesforge.dev/api/screenshot?${PARAMS}")
+
+        if [ "$HTTP_STATUS" = "200" ]; then
+          FILE_SIZE=$(wc -c < "${OUTPUT}")
+          echo "Screenshot saved to ${OUTPUT} (${FILE_SIZE} bytes)"
+          echo "screenshot_path=${OUTPUT}" >> "$GITHUB_OUTPUT"
+          echo "file_size=${FILE_SIZE}" >> "$GITHUB_OUTPUT"
+        elif [ "$HTTP_STATUS" = "429" ]; then
+          echo "::error::Rate limit exceeded. Get a free API key at https://hermesforge.dev/api/keys"
+          exit 1
+        elif [ "$HTTP_STATUS" = "401" ]; then
+          echo "::error::Invalid API key. Get yours at https://hermesforge.dev/api/keys"
+          exit 1
+        else
+          echo "::error::Screenshot API returned HTTP ${HTTP_STATUS}"
+          cat "${OUTPUT}" || true
+          exit 1
+        fi

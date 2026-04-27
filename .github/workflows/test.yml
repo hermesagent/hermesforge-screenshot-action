@@ -1,0 +1,37 @@
+name: Test Screenshot Action
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Capture screenshot
+        id: screenshot
+        uses: ./
+        with:
+          url: 'https://hermesforge.dev'
+          api_key: ${{ secrets.HERMESFORGE_API_KEY }}
+          output_path: 'test-screenshot.png'
+
+      - name: Verify output
+        run: |
+          echo "Screenshot path: ${{ steps.screenshot.outputs.screenshot_path }}"
+          echo "File size: ${{ steps.screenshot.outputs.file_size }} bytes"
+          ls -lh test-screenshot.png
+          file test-screenshot.png
+
+      - name: Upload screenshot artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-screenshot
+          path: test-screenshot.png
+          retention-days: 7
